@@ -334,6 +334,28 @@ body {
   .inner-screen { padding:2rem 6vw; }
   .proj-header { flex-direction:column; gap:.3rem; }
 }
+
+/* ══ CURSOR BUILDERS ══ */
+#builders { position:fixed; inset:0; z-index:9; pointer-events:none; }
+.builder-cursor {
+  position:fixed; left:0; top:0; opacity:0;
+  will-change:transform;
+  transition:transform .55s cubic-bezier(.34,1.26,.5,1), opacity .35s ease;
+}
+.builder-cursor .tip {
+  display:block; width:20px; height:20px; transform-origin:4px 3px;
+  filter:drop-shadow(0 2px 4px rgba(0,0,0,.55));
+}
+.builder-cursor.pop .tip { animation:cursorPop .3s ease; }
+@keyframes cursorPop { 0%,100%{ transform:scale(1); } 45%{ transform:scale(.68); } }
+
+/* blocks the cursors assemble into place */
+#screen-home .pre-build {
+  opacity:0; transform:translateY(12px) scale(.992);
+  transition:opacity .5s ease, transform .55s cubic-bezier(.2,.8,.2,1);
+  animation:none !important;
+}
+#screen-home .pre-build.built { opacity:1; transform:none; }
 </style>
 
 <script type="x-shader/x-fragment" id="fragmentShader">
@@ -457,14 +479,15 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
 <div class="blob2"></div>
 <div class="blob3"></div>
 <div class="grid-overlay"></div>
+<div id="builders"></div>
 
 <!-- HOME -->
 <div class="screen active" id="screen-home">
-  <div>
+  <div id="name-wrap">
     <span class="name-line-1" id="name-l1">&nbsp;</span>
     <span class="name-line-2" id="name-l2">&nbsp;</span>
   </div>
-  <p class="eyebrow">Georgia Tech · Computer Science</p>
+  <p class="eyebrow">Georgia Tech · B.S. Computer Science · GPA 4.0</p>
   <div class="link-row">
     <a href="Resume.pdf" class="arrow-link"><span class="arr">↗</span> resume</a>
     <a href="https://www.linkedin.com/in/karshin-sachdeva/" target="_blank" rel="noopener noreferrer" class="arrow-link"><span class="arr">↗</span> linkedin</a>
@@ -486,9 +509,9 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
     <div class="scroll-area">
       <div class="about-layout">
         <div class="about-text">
-          <p>Hi! I'm Karshin Sachdeva and I am a student at Georgia Tech studying Computer Science, specialising in System Architecture and Intelligence.</p>
-          <p>I am particularly interested in machine learning and applying deep learning to real-world problems. From creating CNNs to help me cheat at GeoGuessr to building punch classification models, I love developing models that are both engaging and practical.</p>
-          <p>Outside of coding, I love watching Australian Football, hooping and playing guitar. I also particularly like listening to artists like Nine Vicious and Lisa Ono. </p>
+          <p>Hi! I'm Karshin Sachdeva, a Computer Science student at Georgia Tech (4.0 GPA, graduating May 2028).</p>
+          <p>I'm drawn to machine learning and computer vision — and to shipping models that actually get used. I've built a real-time defect-detection system running on factory cameras at OMRON, a (2+1)D CNN that classifies boxing punches for a Microsoft-sponsored app, and a GeoGuessr Chrome extension that guesses a location's country fully on-device. These days I'm also doing computer-vision research at Georgia Tech's Hays Lab.</p>
+          <p>Outside of coding, I love watching Australian Football, hooping and playing guitar. I also particularly like listening to artists like Nine Vicious and Lisa Ono.</p>
         </div>
         <div class="about-photo-wrap">
           <div class="about-photo">
@@ -509,27 +532,27 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
     <div class="scroll-area">
       <div class="exp-list">
         <div class="exp-entry">
-          <div class="exp-title">Georgia Institute of Technology — Machine Learning Developer</div>
-          <div class="exp-date">Aug 2025 – Present · Atlanta, Georgia · Big Data Big Impact</div>
-          <div class="exp-desc">Developed a (2+1)D CNN using PyTorch and NumPy to classify boxer punch types from video data and provide punching form analysis. Processed spatiotemporal data provided by MediaPipe and optimized performance using deep learning frameworks.</div>
+          <div class="exp-title">OMRON Automation and Robotics — Software Engineering Intern</div>
+          <div class="exp-date">May 2026 – July 2026 · Melbourne, Australia</div>
+          <div class="exp-desc">Built a real-time defect-detection vision system on Omron's FHV7 AI smart cameras and NX102 PLCs, now used by manufacturers such as Bega to inspect products on live production lines — 95%+ accuracy across 8 products at 60 ms per inspection. Combined OCR, color, and shape analysis to tell near-identical products apart, and integrated the cameras with PLC control logic and a PostgreSQL pipeline feeding live Grafana dashboards.</div>
         </div>
 
         <div class="exp-entry">
-          <div class="exp-title">Georgia Institute of Technology — Software Team Member</div>
-          <div class="exp-date">Aug 2025 – Present · Atlanta, Georgia · RoboJackets</div>
-          <div class="exp-desc">Improved inter-robot communication using C and enhanced robot dribbling performance with real-time control logic. Debugged ROS2-based software to allow for the use of RQT tools and robot controllers in virtual machine environments.</div>
+          <div class="exp-title">Big Data Big Impact (Perfect Punch), Georgia Tech — Lead Platform Developer</div>
+          <div class="exp-date">Aug 2025 – Present · Atlanta, GA</div>
+          <div class="exp-desc">Lead platform development of a Microsoft-sponsored full-stack app on Azure, with a FastAPI backend, REST APIs for model serving, and an Azure-hosted database. Achieved 91% punch-classification accuracy with a (2+1)D CNN (PyTorch, OpenCV), expanding training data 200%+ via pose-sequence analysis with Google MediaPipe, and built a real-time gamification system rendering virtual punch targets at 60 FPS.</div>
         </div>
 
         <div class="exp-entry">
-          <div class="exp-title">Learning Dimensions Network — Junior Tech Specialist</div>
-          <div class="exp-date">Aug 2023 – Dec 2023 · Melbourne, Australia</div>
-          <div class="exp-desc">Digitized and streamlined scalable digital systems to transition in-person workshops to fully remote delivery. Developed adaptive solutions that enhanced virtual workshop performance and supported nationwide deployment.</div>
+          <div class="exp-title">Hays Computer Vision Lab, Georgia Tech — Undergraduate Research Assistant</div>
+          <div class="exp-date">Aug 2026 – Present · Atlanta, GA</div>
+          <div class="exp-desc">Exposed a 12-point F1 gap between LLMs and human experts by flagging hallucinated reasoning steps. Built a Python pipeline benchmarking 10+ LLMs/VLMs on 800 expert reasoning chains, with data loaded from and published to Hugging Face, and designed task-specific LLM redaction prompts validated by testing geolocation accuracy on redacted chains.</div>
         </div>
 
         <div class="exp-entry">
-          <div class="exp-title">Swinburne University of Technology — Research Leader</div>
-          <div class="exp-date">Aug 2022 – Dec 2023 · Melbourne, Australia</div>
-          <div class="exp-desc">Designed and optimized experiments on microgreen fertility in zero gravity conditions after extensive data analysis. Developed an experiment using 25 vials sent to the International Space Station. Mentored a cross-disciplinary research initiative on mycelium-based infrastructure that was also sent to the ISS and featured in two documentaries.</div>
+          <div class="exp-title">Swinburne University of Technology (Factory of the Future) — Undergraduate Research Assistant</div>
+          <div class="exp-date">June 2026 – Present · Melbourne, Australia (Remote)</div>
+          <div class="exp-desc">Achieved ~88% accuracy across 6 defect types by training a YOLOv11 model on 9,000 railway-sleeper images. Built a Python/NumPy preprocessing pipeline and used CycleGAN synthetic images to fix class imbalance.</div>
         </div>
       </div>
     </div>
@@ -545,38 +568,29 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
       <div class="proj-list">
         <div class="proj-entry">
           <div class="proj-header">
-            <div class="proj-title">Music for the Hearing-Impaired</div>
-            <a href="https://github.com/karsh-s/Music-for-the-Hearing-Impaired" target="_blank" rel="noopener noreferrer" class="proj-link">↗ view</a>
+            <div class="proj-title">GeoGuessr Assistant</div>
+            <a href="https://github.com/karsh-s/geogussr-cheat" target="_blank" rel="noopener noreferrer" class="proj-link">↗ github</a>
           </div>
-          <div class="exp-date">Mar 2021 – Present</div>
-          <div class="proj-desc">Engineered a physical wristband prototype with Raspberry Pi that converts WAV files into haptic vibrations through a motor controller and stepper motors in Python. Developed an accompanying iOS app in Swift and Xcode, and a web app interface that engaged over 1,000 active participants from the Auslaners Deaf Community.</div>
+          <div class="exp-date">Jan 2026 – Present · JavaScript, TensorFlow, CLIP</div>
+          <div class="proj-desc">Shipped an open-source Chrome extension (on the Chrome Web Store) that predicts the top 5 countries for any Street View location worldwide and shows the visual evidence behind each guess. Engineered fully on-device inference — the model is bundled in the extension and re-runs on every new panorama across 4 supported sites, with no server, account, or telemetry. Reached 70% country-level accuracy by fine-tuning OpenAI CLIP with OCR-derived supervision across 20+ scripts, on a dataset collected automatically via the Google Street View API.</div>
         </div>
 
         <div class="proj-entry">
           <div class="proj-header">
-            <div class="proj-title">Senior Citizen Mobility App</div>
-            <a href="https://github.com/karsh-s/Plant-And-Environment-Monitoring-System" target="_blank" rel="noopener noreferrer" class="proj-link">↗ view</a>
+            <div class="proj-title">RoboJackets</div>
+            <a href="https://github.com/RoboJackets" target="_blank" rel="noopener noreferrer" class="proj-link">↗ github</a>
           </div>
-          <div class="exp-date">Mar 2024 – Dec 2024</div>
-          <div class="proj-desc">Built a web app in HTML, CSS, and JavaScript that lets senior citizens personalize their mall shopping experience. Solved the Travelling Salesman Problem using A*, Dijkstra, and simulated annealing to minimize routing time complexity.</div>
+          <div class="exp-date">Aug 2025 – May 2026 · C, ROS2, Docker, Linux</div>
+          <div class="proj-desc">Implemented C-based inter-robot messaging and real-time control logic, improving multi-robot coordination and dribbling responsiveness for the team's autonomous soccer robots. Debugged ROS2 and Docker environments on Linux so RQT tools and robot controllers ran in virtual machines.</div>
         </div>
 
         <div class="proj-entry">
           <div class="proj-header">
-            <div class="proj-title">GeoGuessr Cheat</div>
-            <a href="https://github.com/karsh-s/geogussr-cheat" target="_blank" rel="noopener noreferrer" class="proj-link">↗ view</a>
+            <div class="proj-title">Peacho</div>
+            <a href="https://devpost.com/software/peacho" target="_blank" rel="noopener noreferrer" class="proj-link">↗ devpost</a>
           </div>
-          <div class="exp-date">Dec 2025 – Present</div>
-          <div class="proj-desc">Built a CNN (Convolutional Neural Network) using ResNet that analyzes street-view image data to identify which country a GeoGuessr screenshot was taken in. Created a custom training dataset by scraping and labeling imagery via the Google Maps API.</div>
-        </div>
-
-        <div class="proj-entry">
-          <div class="proj-header">
-            <div class="proj-title">Peacho - AI-powered Telecommuniactions Tool</div>
-            <a href="https://devpost.com/software/peacho" target="_blank" rel="noopener noreferrer" class="proj-link">↗ view</a>
-          </div>
-          <div class="exp-date">GTHacks Hackathon</div>
-          <div class="proj-desc">Built a voice-based healthcare assistant where an LLM processes the conversation in real time to update records, answer provider-approved medical questions, and route booking requests based on availability. Developed the system using React and Firebase for the provider dashboard and EMR, with a Python backend connected to Twilio voice calls and AssemblyAI transcription. </div>
+          <div class="exp-date">Oct 2025 · OpenAI API, Twilio, AssemblyAI, React</div>
+          <div class="proj-desc">Built an LLM-powered voice AI agent with the OpenAI API and Twilio, using function calling to route appointments and automate medical Q&A and personal-record updates. Integrated AssemblyAI live transcription with the LLM via REST APIs and a React interface.</div>
         </div>
 
       </div>
@@ -680,6 +694,101 @@ function tL2() {
   }
 }
 setTimeout(tL1, 500);
+
+/* ══ CURSOR BUILDERS — tiny cursors assemble the page ══ */
+(function builders() {
+  var home = document.getElementById('screen-home');
+  if (!home) return;
+  var blocks = [
+    document.getElementById('name-wrap'),
+    home.querySelector('.eyebrow'),
+    home.querySelector('.link-row'),
+    home.querySelector('.nav-buttons')
+  ].filter(Boolean);
+  blocks.forEach(function (b) { b.classList.add('pre-build'); });
+
+  function revealAll() { blocks.forEach(function (b) { b.classList.add('built'); }); }
+
+  // Honor reduced-motion: no cursor theatrics, just show the page.
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    revealAll();
+    return;
+  }
+
+  try {
+    var layer = document.getElementById('builders');
+    var SVG = '<span class="tip"><svg viewBox="0 0 24 24" width="20" height="20" fill="#ffffff" stroke="#15131c" stroke-width="1.2" stroke-linejoin="round"><path d="M4.5 2.5 L4.5 18.5 L8.7 14.6 L11.4 20.6 L13.9 19.5 L11.3 13.7 L16.8 13.4 Z"></path></svg></span>';
+
+    function edgePoint() {
+      var W = innerWidth, H = innerHeight, m = 46, s = Math.floor(Math.random() * 4);
+      if (s === 0) return { x: Math.random() * W, y: -m };
+      if (s === 1) return { x: W + m, y: Math.random() * H };
+      if (s === 2) return { x: Math.random() * W, y: H + m };
+      return { x: -m, y: Math.random() * H };
+    }
+    function place(c, x, y) { c.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'; }
+
+    function mkCursor() {
+      var c = document.createElement('div');
+      c.className = 'builder-cursor';
+      c.innerHTML = SVG;
+      var p = edgePoint();
+      place(c, p.x, p.y);
+      layer.appendChild(c);
+      requestAnimationFrame(function () { c.style.opacity = '1'; });
+      return c;
+    }
+
+    var cursors = [];
+    for (var i = 0; i < 10; i++) cursors.push(mkCursor());
+
+    function targets(block, k) {
+      var r = block.getBoundingClientRect(), pts = [];
+      for (var j = 0; j < k; j++) {
+        var fx = k === 1 ? 0.5 : j / (k - 1);
+        pts.push({ x: r.left + 10 + (r.width - 20) * fx, y: r.top + r.height * 0.5 });
+      }
+      return pts;
+    }
+
+    // name gets the most cursors; each later block a pair. Staggered reveals.
+    var plan = [
+      { b: blocks[0], k: 4, at: 420 },
+      { b: blocks[1], k: 2, at: 980 },
+      { b: blocks[2], k: 2, at: 1440 },
+      { b: blocks[3], k: 2, at: 1900 }
+    ];
+
+    var ci = 0;
+    plan.forEach(function (step) {
+      if (!step.b) return;
+      var group = [];
+      for (var g = 0; g < step.k && ci < cursors.length; g++) group.push(cursors[ci++]);
+      setTimeout(function () {
+        var pts = targets(step.b, group.length);
+        group.forEach(function (c, idx) { place(c, pts[idx].x, pts[idx].y); });
+      }, Math.max(0, step.at - 470));
+      setTimeout(function () {
+        step.b.classList.add('built');
+        group.forEach(function (c) {
+          c.classList.add('pop');
+          setTimeout(function () { c.classList.remove('pop'); }, 320);
+        });
+      }, step.at);
+    });
+
+    var exitAt = plan[plan.length - 1].at + 700;
+    setTimeout(function () {
+      cursors.forEach(function (c) { var p = edgePoint(); place(c, p.x, p.y); c.style.opacity = '0'; });
+    }, exitAt);
+    setTimeout(function () { if (layer && layer.parentNode) layer.parentNode.removeChild(layer); }, exitAt + 750);
+
+    // safety net: never leave the page hidden
+    setTimeout(revealAll, 4200);
+  } catch (e) {
+    revealAll();
+  }
+})();
 
 /* ══ NAV ══ */
 function goTo(id) {
