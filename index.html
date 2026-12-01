@@ -349,13 +349,22 @@ body {
 .builder-cursor.pop .tip { animation:cursorPop .3s ease; }
 @keyframes cursorPop { 0%,100%{ transform:scale(1); } 45%{ transform:scale(.68); } }
 
-/* blocks the cursors assemble into place */
+/* blocks start as nothing; a cursor stamps each one into place */
 #screen-home .pre-build {
-  opacity:0; transform:translateY(12px) scale(.992);
-  transition:opacity .5s ease, transform .55s cubic-bezier(.2,.8,.2,1);
+  opacity:0; transform:scale(.18); transform-origin:50% 50%;
+  transition:opacity .28s ease, transform .52s cubic-bezier(.26,1.5,.45,1);
   animation:none !important;
 }
 #screen-home .pre-build.built { opacity:1; transform:none; }
+
+/* ripple a cursor leaves where it drops a block */
+.build-ripple {
+  position:fixed; left:0; top:0; width:12px; height:12px; margin:-6px 0 0 -6px;
+  border:2px solid var(--hue-color,#fff); border-radius:50%;
+  pointer-events:none; z-index:11; opacity:.85;
+  animation:buildRipple .52s ease-out forwards;
+}
+@keyframes buildRipple { from{ transform:scale(.35); opacity:.85; } to{ transform:scale(2.6); opacity:0; } }
 </style>
 
 <script type="x-shader/x-fragment" id="fragmentShader">
@@ -487,7 +496,7 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
     <span class="name-line-1" id="name-l1">&nbsp;</span>
     <span class="name-line-2" id="name-l2">&nbsp;</span>
   </div>
-  <p class="eyebrow">Georgia Tech · B.S. Computer Science · GPA 4.0</p>
+  <p class="eyebrow">Georgia Tech · B.S. Computer Science</p>
   <div class="link-row">
     <a href="Resume.pdf" class="arrow-link"><span class="arr">↗</span> resume</a>
     <a href="https://www.linkedin.com/in/karshin-sachdeva/" target="_blank" rel="noopener noreferrer" class="arrow-link"><span class="arr">↗</span> linkedin</a>
@@ -509,7 +518,7 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
     <div class="scroll-area">
       <div class="about-layout">
         <div class="about-text">
-          <p>Hi! I'm Karshin Sachdeva, a Computer Science student at Georgia Tech (4.0 GPA, graduating May 2028).</p>
+          <p>Hi! I'm Karshin Sachdeva, a Computer Science student at Georgia Tech (graduating May 2028).</p>
           <p>I'm drawn to machine learning and computer vision — and to shipping models that actually get used. I've built a real-time defect-detection system running on factory cameras at OMRON, a (2+1)D CNN that classifies boxing punches for a Microsoft-sponsored app, and a GeoGuessr Chrome extension that guesses a location's country fully on-device. These days I'm also doing computer-vision research at Georgia Tech's Hays Lab.</p>
           <p>Outside of coding, I love watching Australian Football, hooping and playing guitar. I also particularly like listening to artists like Nine Vicious and Lisa Ono.</p>
         </div>
@@ -718,9 +727,10 @@ setTimeout(tL1, 500);
   try {
     var layer = document.getElementById('builders');
     var SVG = '<span class="tip"><svg viewBox="0 0 24 24" width="20" height="20" fill="#ffffff" stroke="#15131c" stroke-width="1.2" stroke-linejoin="round"><path d="M4.5 2.5 L4.5 18.5 L8.7 14.6 L11.4 20.6 L13.9 19.5 L11.3 13.7 L16.8 13.4 Z"></path></svg></span>';
+    var MOVE = 540; // must match .builder-cursor transform transition
 
     function edgePoint() {
-      var W = innerWidth, H = innerHeight, m = 46, s = Math.floor(Math.random() * 4);
+      var W = innerWidth, H = innerHeight, m = 60, s = Math.floor(Math.random() * 4);
       if (s === 0) return { x: Math.random() * W, y: -m };
       if (s === 1) return { x: W + m, y: Math.random() * H };
       if (s === 2) return { x: Math.random() * W, y: H + m };
@@ -728,63 +738,79 @@ setTimeout(tL1, 500);
     }
     function place(c, x, y) { c.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'; }
 
-    function mkCursor() {
+    function mkCursor(start) {
       var c = document.createElement('div');
       c.className = 'builder-cursor';
       c.innerHTML = SVG;
-      var p = edgePoint();
-      place(c, p.x, p.y);
+      place(c, start.x, start.y);
       layer.appendChild(c);
-      requestAnimationFrame(function () { c.style.opacity = '1'; });
       return c;
     }
 
-    var cursors = [];
-    for (var i = 0; i < 10; i++) cursors.push(mkCursor());
+    // Grid-overlay fades in first — the "canvas" the cursors draw on.
+    var grid = document.querySelector('.grid-overlay');
+    if (grid) { grid.style.transition = 'opacity .5s ease'; grid.style.opacity = '0'; setTimeout(function(){ grid.style.opacity = ''; }, 200); }
 
-    function targets(block, k) {
-      var r = block.getBoundingClientRect(), pts = [];
-      for (var j = 0; j < k; j++) {
-        var fx = k === 1 ? 0.5 : j / (k - 1);
-        pts.push({ x: r.left + 10 + (r.width - 20) * fx, y: r.top + r.height * 0.5 });
+    // Spawn a worker cursor per block, each entering from a different edge.
+    var workers = blocks.map(function () { return mkCursor(edgePoint()); });
+    // A couple of ambient cursors that drift to make it feel like a team.
+    var ambient = [mkCursor(edgePoint()), mkCursor(edgePoint())];
+    function drift(c) {
+      var W = innerWidth, H = innerHeight;
+      place(c, W * (0.2 + Math.random() * 0.6), H * (0.25 + Math.random() * 0.5));
+      requestAnimationFrame(function () { c.style.opacity = '.55'; });
+    }
+    setTimeout(function () { ambient.forEach(drift); }, 120);
+    var driftTimer = setInterval(function () { ambient.forEach(drift); }, MOVE + 160);
+
+    // Stamp a block into place, growing it out from the cursor's landing point.
+    function stamp(block, c, cx, cy) {
+      var r = block.getBoundingClientRect();
+      if (r.width && r.height) {
+        var ox = Math.max(0, Math.min(100, ((cx - r.left) / r.width) * 100));
+        var oy = Math.max(0, Math.min(100, ((cy - r.top) / r.height) * 100));
+        block.style.transformOrigin = ox.toFixed(1) + '% ' + oy.toFixed(1) + '%';
       }
-      return pts;
+      block.classList.add('built');
+      // click ripple
+      var rp = document.createElement('div');
+      rp.className = 'build-ripple';
+      place(rp, cx, cy);
+      layer.appendChild(rp);
+      setTimeout(function () { if (rp.parentNode) rp.parentNode.removeChild(rp); }, 560);
+      // cursor press
+      c.classList.add('pop');
+      setTimeout(function () { c.classList.remove('pop'); }, 300);
     }
 
-    // name gets the most cursors; each later block a pair. Staggered reveals.
-    var plan = [
-      { b: blocks[0], k: 4, at: 420 },
-      { b: blocks[1], k: 2, at: 980 },
-      { b: blocks[2], k: 2, at: 1440 },
-      { b: blocks[3], k: 2, at: 1900 }
-    ];
-
-    var ci = 0;
-    plan.forEach(function (step) {
-      if (!step.b) return;
-      var group = [];
-      for (var g = 0; g < step.k && ci < cursors.length; g++) group.push(cursors[ci++]);
+    // Sequence: each worker flies in, LANDS, then stamps its block.
+    var GAP = 760, LEAD = 260;
+    blocks.forEach(function (block, i) {
+      var c = workers[i];
+      var fly = LEAD + i * GAP;        // cursor starts moving toward the block
+      var land = fly + MOVE + 40;      // block appears only after the cursor arrives
       setTimeout(function () {
-        var pts = targets(step.b, group.length);
-        group.forEach(function (c, idx) { place(c, pts[idx].x, pts[idx].y); });
-      }, Math.max(0, step.at - 470));
-      setTimeout(function () {
-        step.b.classList.add('built');
-        group.forEach(function (c) {
-          c.classList.add('pop');
-          setTimeout(function () { c.classList.remove('pop'); }, 320);
-        });
-      }, step.at);
+        var r = block.getBoundingClientRect();
+        c._tx = r.left + r.width / 2;
+        c._ty = r.top + r.height / 2;
+        c.style.opacity = '1';
+        place(c, c._tx, c._ty);
+      }, fly);
+      setTimeout(function () { stamp(block, c, c._tx, c._ty); }, land);
     });
 
-    var exitAt = plan[plan.length - 1].at + 700;
+    // Everyone sweeps off-screen once the build is done.
+    var exitAt = LEAD + (blocks.length - 1) * GAP + MOVE + 520;
     setTimeout(function () {
-      cursors.forEach(function (c) { var p = edgePoint(); place(c, p.x, p.y); c.style.opacity = '0'; });
+      clearInterval(driftTimer);
+      workers.concat(ambient).forEach(function (c) {
+        var p = edgePoint(); place(c, p.x, p.y); c.style.opacity = '0';
+      });
     }, exitAt);
-    setTimeout(function () { if (layer && layer.parentNode) layer.parentNode.removeChild(layer); }, exitAt + 750);
+    setTimeout(function () { if (layer && layer.parentNode) layer.parentNode.removeChild(layer); }, exitAt + 760);
 
     // safety net: never leave the page hidden
-    setTimeout(revealAll, 4200);
+    setTimeout(revealAll, exitAt + 200);
   } catch (e) {
     revealAll();
   }
