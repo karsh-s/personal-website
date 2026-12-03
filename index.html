@@ -1058,7 +1058,7 @@ function goTo(id) {
     function pinGeometry() {
       const pos = [], col = [];
       const RED = [0.98, 0.22, 0.27], WHITE = [1, 1, 1];
-      const Hstem = 0.14, rh = 0.05, headY = Hstem + rh * 0.85;
+      const Hstem = 0.07, rh = 0.05, headY = Hstem + rh * 0.85;
       function push(x, y, z, c) { pos.push(x, y, z); col.push(c[0], c[1], c[2]); }
       // spike (filled cone): tip at local origin → widens to the head
       for (let i = 0; i < 70; i++) {
