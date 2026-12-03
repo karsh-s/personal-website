@@ -12,7 +12,7 @@
 html, body {
   width:100%;
   height:100%;
-  background:#080808;
+  background:#000;
   color:#e8e6f0;
   font-family:var(--sans);
   overflow:hidden;
@@ -38,6 +38,20 @@ body {
   will-change:transform, opacity;
 }
 
+/* particle globe on the right of the main screen */
+#globe-canvas {
+  position:fixed;
+  inset:0;
+  z-index:1;
+  pointer-events:none;
+  display:block;
+  width:100vw;
+  height:100vh;
+  opacity:0;
+  transition:opacity 1.1s ease;
+}
+#globe-canvas.show { opacity:1; }
+
 .click-hint {
   position:fixed;
   top:2rem;
@@ -51,6 +65,7 @@ body {
 }
 
 .blob1,.blob2,.blob3 {
+  display:none;              /* background is now pure black */
   position:fixed;
   border-radius:50%;
   filter:blur(90px);
@@ -100,7 +115,7 @@ body {
   display:flex;
   flex-direction:column;
   justify-content:center;
-  padding:0 0 0 18vw;
+  padding:0 0 0 9vw;
   opacity:0;
   pointer-events:none;
   transition:opacity .45s ease;
@@ -109,6 +124,10 @@ body {
   will-change:opacity;
 }
 .screen.active { opacity:1; pointer-events:all; }
+
+/* keep home text in the left half; the globe lives on the right */
+#screen-home { padding-right:46vw; }
+@media (max-width: 980px) { #screen-home { padding-right:7vw; } }
 
 /* Home name */
 .name-line-1,.name-line-2 {
@@ -483,6 +502,7 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
 <body>
 
 <canvas id="flower-canvas"></canvas>
+<canvas id="globe-canvas"></canvas>
 <div class="click-hint">Click anywhere for a surprise</div>
 <div class="blob1"></div>
 <div class="blob2"></div>
@@ -827,7 +847,7 @@ function goTo(id) {
   const canvasEl = document.getElementById('flower-canvas');
   const s = document.createElement('script');
   s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
-  s.onload = initFlowers;
+  s.onload = function () { initFlowers(); initGlobe(); };
   document.head.appendChild(s);
 
   function initFlowers() {
@@ -954,6 +974,152 @@ function goTo(id) {
       renderTargets[0] = renderTargets[1];
       renderTargets[1] = tmp;
     })();
+  }
+
+  /* ══ PARTICLE GLOBE — colored Earth point-cloud on the right ══ */
+  function initGlobe() {
+    const THREE = window.THREE;
+    const canvas = document.getElementById('globe-canvas');
+    if (!THREE || !canvas) return;
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvas, alpha: true, antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x000000, 0);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+    camera.position.set(0, 0, 4.4);
+
+    const group = new THREE.Group();   // position + scale (places globe on the right)
+    const tilt  = new THREE.Group();   // axial tilt + spin
+    tilt.rotation.z = 0.41;            // ~23.5°
+    group.add(tilt);
+    scene.add(group);
+
+    const SUN = new THREE.Vector3(-0.55, 0.4, 0.75).normalize();
+    const uniforms = {
+      uSize:   { value: 0.013 },
+      uScaleH: { value: 1000 },
+      uSun:    { value: SUN }
+    };
+
+    const vert = [
+      'attribute vec3 aCol;',
+      'attribute float aBri;',
+      'uniform float uSize;',
+      'uniform float uScaleH;',
+      'uniform vec3 uSun;',
+      'varying vec3 vCol;',
+      'varying float vA;',
+      'void main() {',
+      '  vec3 nrm = normalize(position);',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  vec3 nView = normalize(normalMatrix * nrm);',
+      '  float facing = nView.z;',
+      '  float diff = max(dot(nrm, uSun), 0.0);',
+      '  float shade = 0.42 + 0.72 * diff;',
+      '  vCol = aCol * shade;',
+      '  float rim = pow(1.0 - clamp(facing, 0.0, 1.0), 2.5);',
+      '  vCol += vec3(0.16, 0.33, 0.6) * rim * 0.55;',
+      '  vA = smoothstep(-0.04, 0.14, facing);',
+      '  float sz = uSize * uScaleH / max(-mv.z, 0.001) * (0.55 + 0.7 * aBri);',
+      '  sz *= (0.6 + 0.4 * facing);',
+      '  gl_PointSize = max(sz, 0.0);',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n');
+
+    const frag = [
+      'precision mediump float;',
+      'varying vec3 vCol;',
+      'varying float vA;',
+      'void main() {',
+      '  if (vA <= 0.002) discard;',
+      '  vec2 d = gl_PointCoord - vec2(0.5);',
+      '  float r = dot(d, d);',
+      '  float a = smoothstep(0.25, 0.03, r);',
+      '  if (a <= 0.01) discard;',
+      '  gl_FragColor = vec4(vCol, a * vA);',
+      '}'
+    ].join('\n');
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: uniforms, vertexShader: vert, fragmentShader: frag,
+      transparent: true, depthTest: false, depthWrite: false
+    });
+
+    let points = null;
+
+    function homeActive() {
+      const h = document.getElementById('screen-home');
+      return !!(h && h.classList.contains('active'));
+    }
+    function syncVisible() { canvas.classList.toggle('show', homeActive() && !!points); }
+
+    fetch('earth.bin').then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      const dv = new DataView(buf);
+      const N = dv.getUint32(0, true);
+      const pos = new Float32Array(buf, 4, N * 3);
+      const col = new Uint8Array(buf, 4 + N * 12, N * 3);
+      const bri = new Uint8Array(buf, 4 + N * 12 + N * 3, N);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos.slice(), 3));
+      const cf = new Float32Array(N * 3);
+      for (let i = 0; i < N * 3; i++) cf[i] = col[i] / 255;
+      geo.setAttribute('aCol', new THREE.BufferAttribute(cf, 3));
+      const bf = new Float32Array(N);
+      for (let j = 0; j < N; j++) bf[j] = bri[j] / 255;
+      geo.setAttribute('aBri', new THREE.BufferAttribute(bf, 1));
+      points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      tilt.add(points);
+      layout();
+      syncVisible();
+    }).catch(function () {});
+
+    function layout() {
+      const w = window.innerWidth, h = window.innerHeight;
+      const PR = renderer.getPixelRatio();
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      const dist = camera.position.z;
+      const halfH = Math.tan(camera.fov * Math.PI / 360) * dist;
+      const halfW = halfH * camera.aspect;
+      uniforms.uScaleH.value = (h * PR) / (2 * Math.tan(camera.fov * Math.PI / 360));
+      let scale, cx, cy;
+      if (w >= 980) {
+        scale = Math.min(halfH * 0.9, halfW * 0.44);
+        cx = halfW * 0.46; cy = 0;
+        uniforms.uSize.value = 0.013;
+      } else {
+        scale = Math.min(halfH * 0.4, halfW * 0.86);
+        cx = 0; cy = halfH * 0.58;      // sit above the centered title
+        uniforms.uSize.value = 0.011;
+      }
+      group.position.set(cx, cy, 0);
+      group.scale.setScalar(scale);
+    }
+
+    window.addEventListener('resize', layout);
+    layout();
+
+    const clock = new THREE.Clock();
+    (function loop() {
+      requestAnimationFrame(loop);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (points) tilt.rotation.y += dt * 0.11;
+      renderer.render(scene, camera);
+    })();
+
+    // show the globe only on the home screen
+    if (window.goTo) {
+      const _goTo = window.goTo;
+      window.goTo = function (id) { _goTo(id); syncVisible(); };
+    }
   }
 })();
 </script>
