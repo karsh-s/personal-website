@@ -38,6 +38,17 @@ body {
   will-change:transform, opacity;
 }
 
+/* soft star field behind everything */
+#stars-canvas {
+  position:fixed;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  display:block;
+  width:100vw;
+  height:100vh;
+}
+
 /* particle globe on the right of the main screen */
 #globe-canvas {
   position:fixed;
@@ -502,6 +513,7 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
 <body>
 
 <canvas id="flower-canvas"></canvas>
+<canvas id="stars-canvas"></canvas>
 <canvas id="globe-canvas"></canvas>
 <div class="click-hint">Click anywhere for a surprise</div>
 <div class="blob1"></div>
@@ -730,6 +742,53 @@ function goTo(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('screen-' + id).classList.add('active');
 }
+
+/* ══ SOFT STAR FIELD — blended white & yellow glows ══ */
+(function stars() {
+  var cv = document.getElementById('stars-canvas');
+  if (!cv) return;
+  var ctx = cv.getContext('2d');
+  var DPR = Math.min(window.devicePixelRatio || 1, 2);
+  var list = [];
+  function build() {
+    var w = window.innerWidth, h = window.innerHeight;
+    cv.width = Math.round(w * DPR); cv.height = Math.round(h * DPR);
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    var n = Math.max(70, Math.min(200, Math.round(w * h / 13000)));
+    list = [];
+    for (var i = 0; i < n; i++) {
+      var yellow = Math.random() < 0.38;
+      list.push({
+        x: Math.random() * w, y: Math.random() * h,
+        r: 3.5 + Math.random() * 12,                 // soft glow radius (px)
+        a: 0.10 + Math.random() * 0.30,              // base alpha (faint)
+        col: yellow ? '255,224,150' : '255,255,255',
+        ph: Math.random() * 6.283,                   // twinkle phase
+        sp: 0.3 + Math.random() * 0.7                // twinkle speed
+      });
+    }
+  }
+  function draw(t) {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      var tw = 0.6 + 0.4 * Math.sin(t * 0.001 * s.sp + s.ph);
+      var a = s.a * tw;
+      var x = s.x * DPR, y = s.y * DPR, r = s.r * DPR;
+      var g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(' + s.col + ',' + a.toFixed(3) + ')');
+      g.addColorStop(0.45, 'rgba(' + s.col + ',' + (a * 0.22).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(' + s.col + ',0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+  build();
+  window.addEventListener('resize', build);
+  requestAnimationFrame(draw);
+})();
 
 /* ══ WEBGL FLOWERS ══ */
 (function () {
@@ -1005,8 +1064,8 @@ function goTo(id) {
       uniforms.uScaleH.value = (h * PR) / (2 * Math.tan(camera.fov * Math.PI / 360));
       let scale, cx, cy;
       if (w >= 980) {
-        scale = Math.min(halfH * 0.6, halfW * 0.34);
-        cx = halfW * 0.52; cy = 0;
+        scale = Math.min(halfH * 0.68, halfW * 0.38);
+        cx = halfW * 0.5; cy = 0;        // centered in the right half
         uniforms.uSize.value = 0.0092;
       } else {
         scale = Math.min(halfH * 0.34, halfW * 0.78);
@@ -1015,8 +1074,8 @@ function goTo(id) {
       }
       group.position.set(cx, cy, 0);
       group.scale.setScalar(scale);
-      uniforms.uRadius.value = scale * 0.4;
-      uniforms.uPush.value   = scale * 0.45;
+      uniforms.uRadius.value = scale * 0.17;   // tight zone right around the cursor
+      uniforms.uPush.value   = scale * 0.4;
     }
 
     window.addEventListener('resize', layout);
