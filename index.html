@@ -750,38 +750,69 @@ function goTo(id) {
   var ctx = cv.getContext('2d');
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
   var list = [];
+  function paletteColor() {
+    // white → warm yellow palette
+    var t = Math.random();
+    var r = 255;
+    var g = Math.round(255 - t * 42);   // 255 → 213
+    var b = Math.round(255 - t * 120);  // 255 → 135
+    return r + ',' + g + ',' + b;
+  }
   function build() {
     var w = window.innerWidth, h = window.innerHeight;
     cv.width = Math.round(w * DPR); cv.height = Math.round(h * DPR);
     cv.style.width = w + 'px'; cv.style.height = h + 'px';
-    var n = Math.max(70, Math.min(200, Math.round(w * h / 13000)));
+    var n = Math.max(70, Math.min(190, Math.round(w * h / 14000)));
     list = [];
     for (var i = 0; i < n; i++) {
-      var yellow = Math.random() < 0.38;
       list.push({
         x: Math.random() * w, y: Math.random() * h,
-        r: 3.5 + Math.random() * 12,                 // soft glow radius (px)
-        a: 0.10 + Math.random() * 0.30,              // base alpha (faint)
-        col: yellow ? '255,224,150' : '255,255,255',
-        ph: Math.random() * 6.283,                   // twinkle phase
-        sp: 0.3 + Math.random() * 0.7                // twinkle speed
+        r: 2.2 + Math.random() * 5.5,                // star arm length (px)
+        a: 0.45 + Math.random() * 0.5,               // peak alpha (harsher)
+        col: paletteColor(),
+        ph: Math.random() * 6.283,                   // fade phase
+        sp: 0.25 + Math.random() * 0.6               // fade speed
       });
     }
+  }
+  // 4-point star (sparkle) path in device px
+  function starPath(x, y, R) {
+    var inr = R * 0.16;
+    ctx.beginPath();
+    ctx.moveTo(x, y - R);
+    ctx.lineTo(x + inr, y - inr);
+    ctx.lineTo(x + R, y);
+    ctx.lineTo(x + inr, y + inr);
+    ctx.lineTo(x, y + R);
+    ctx.lineTo(x - inr, y + inr);
+    ctx.lineTo(x - R, y);
+    ctx.lineTo(x - inr, y - inr);
+    ctx.closePath();
   }
   function draw(t) {
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.globalCompositeOperation = 'lighter';
     for (var i = 0; i < list.length; i++) {
       var s = list[i];
-      var tw = 0.6 + 0.4 * Math.sin(t * 0.001 * s.sp + s.ph);
-      var a = s.a * tw;
-      var x = s.x * DPR, y = s.y * DPR, r = s.r * DPR;
-      var g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, 'rgba(' + s.col + ',' + a.toFixed(3) + ')');
-      g.addColorStop(0.45, 'rgba(' + s.col + ',' + (a * 0.22).toFixed(3) + ')');
+      // full fade in/out (never fully clipped to 0 so twinkle stays smooth)
+      var env = Math.pow(Math.max(0, Math.sin(t * 0.001 * s.sp + s.ph)), 1.6);
+      var a = s.a * env;
+      if (a < 0.01) continue;
+      var x = s.x * DPR, y = s.y * DPR, R = s.r * DPR;
+      // faint soft halo
+      var g = ctx.createRadialGradient(x, y, 0, x, y, R * 2.4);
+      g.addColorStop(0, 'rgba(' + s.col + ',' + (a * 0.5).toFixed(3) + ')');
       g.addColorStop(1, 'rgba(' + s.col + ',0)');
       ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, R * 2.4, 0, 6.283); ctx.fill();
+      // crisp 4-point star
+      starPath(x, y, R);
+      ctx.fillStyle = 'rgba(' + s.col + ',' + a.toFixed(3) + ')';
+      ctx.fill();
+      // bright core
+      ctx.beginPath(); ctx.arc(x, y, Math.max(0.6, R * 0.16), 0, 6.283);
+      ctx.fillStyle = 'rgba(255,255,255,' + (a * 0.9).toFixed(3) + ')';
+      ctx.fill();
     }
     requestAnimationFrame(draw);
   }
@@ -941,61 +972,43 @@ function goTo(id) {
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
     camera.position.set(0, 0, 4.4);
 
-    const group = new THREE.Group();   // position + scale (places globe on the right)
-    const tilt  = new THREE.Group();   // axial tilt + spin
-    tilt.rotation.z = 0.41;            // ~23.5°
-    group.add(tilt);
+    const group  = new THREE.Group();   // position + scale (right placement)
+    const pitchG = new THREE.Group();   // drag up/down (view latitude)
+    const tiltG  = new THREE.Group();   // fixed axial tilt
+    const spinG  = new THREE.Group();   // auto-spin + drag yaw (holds globe + pins)
+    tiltG.rotation.z = 0.41;            // ~23.5°
+    group.add(pitchG); pitchG.add(tiltG); tiltG.add(spinG);
     scene.add(group);
 
-    // light fixed in VIEW space → the side facing the viewer is always lit,
-    // so the globe never darkens as it rotates.
+    // light fixed in VIEW space → the viewer-facing side is always lit.
     const VIEWLIGHT = new THREE.Vector3(0.35, 0.45, 0.85).normalize();
     const uniforms = {
-      uSize:    { value: 0.0092 },
-      uScaleH:  { value: 1000 },
-      uLight:   { value: VIEWLIGHT },
-      uPointer: { value: new THREE.Vector3(999, 999, 999) }, // hover point (world)
-      uActive:  { value: 0 },                                 // 0..1 hover strength
-      uRadius:  { value: 0.5 },                               // influence radius (world)
-      uPush:    { value: 0.35 }                               // displacement amount (world)
+      uSize:   { value: 0.0092 },
+      uScaleH: { value: 1000 },
+      uLight:  { value: VIEWLIGHT }
     };
 
     const vert = [
       'attribute vec3 aCol;',
       'attribute float aBri;',
-      'attribute vec3 aRand;',
       'uniform float uSize;',
       'uniform float uScaleH;',
       'uniform vec3 uLight;',
-      'uniform vec3 uPointer;',
-      'uniform float uActive;',
-      'uniform float uRadius;',
-      'uniform float uPush;',
       'varying vec3 vCol;',
       'varying float vA;',
       'void main() {',
       '  vec3 nrm = normalize(position);',
-      '  vec3 wpos = (modelMatrix * vec4(position, 1.0)).xyz;',
-      // hover disintegration: push particles away from the cursor point
-      '  float dst = distance(wpos, uPointer);',
-      '  float infl = uActive * smoothstep(uRadius, 0.0, dst);',
-      '  vec3 wn = normalize(mat3(modelMatrix) * nrm);',
-      '  vec3 away = normalize(wpos - uPointer + wn * 1e-3);',
-      '  vec3 scatter = normalize(aRand * 2.0 - 1.0);',
-      '  wpos += (away * 0.45 + wn * 0.75 + scatter * 0.55) * infl * uPush;',
-      '  vec4 mv = viewMatrix * vec4(wpos, 1.0);',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
       '  vec3 nView = normalize(normalMatrix * nrm);',
       '  float facing = nView.z;',
       '  float diff = max(dot(nView, uLight), 0.0);',
       '  float shade = 0.55 + 0.6 * diff;',
       '  vCol = aCol * shade;',
-      '  vCol += vec3(0.35, 0.42, 0.5) * infl;',          // disturbed dots glow
       '  float rim = pow(1.0 - clamp(facing, 0.0, 1.0), 2.5);',
       '  vCol += vec3(0.16, 0.33, 0.6) * rim * 0.4;',
       '  vA = smoothstep(-0.04, 0.14, facing);',
-      '  vA = max(vA, infl * 0.85);',                      // keep scattered dots visible
       '  float sz = uSize * uScaleH / max(-mv.z, 0.001) * (0.55 + 0.7 * aBri);',
-      '  sz *= (0.6 + 0.4 * facing) * (1.0 + infl * 0.9);',
+      '  sz *= (0.6 + 0.4 * facing);',
       '  gl_PointSize = max(sz, 0.0);',
       '  gl_Position = projectionMatrix * mv;',
       '}'
@@ -1022,6 +1035,43 @@ function goTo(id) {
 
     let points = null;
 
+    // ── GeoGuessr-style location pins (billboarded, ride the globe) ──
+    function makePinTexture() {
+      const c = document.createElement('canvas'); c.width = 160; c.height = 212;
+      const g = c.getContext('2d');
+      const cx = 80, cy = 72;
+      function pin(r, color) {
+        const tipY = cy + r * 2.25;
+        g.beginPath(); g.arc(cx, cy, r, 0, 6.283); g.fillStyle = color; g.fill();
+        g.beginPath();
+        g.moveTo(cx - r * 0.82, cy + r * 0.52);
+        g.lineTo(cx + r * 0.82, cy + r * 0.52);
+        g.lineTo(cx, tipY);
+        g.closePath(); g.fill();
+      }
+      pin(60, '#F5333F');           // red body
+      pin(37, '#ffffff');           // white interior
+      g.beginPath(); g.arc(cx, cy, 15, 0, 6.283); g.fillStyle = '#F5333F'; g.fill(); // center dot
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = 4;
+      return tex;
+    }
+    const PIN_TEX = makePinTexture();
+    const PIN_DEFS = [
+      new THREE.Vector3(0.011, -0.595, 0.804).normalize(), // Melbourne, AU
+      new THREE.Vector3(0.548,  0.551, -0.629).normalize()  // Atlanta, US
+    ];
+    const pins = PIN_DEFS.map(function (v) {
+      const m = new THREE.SpriteMaterial({ map: PIN_TEX, transparent: true, depthTest: false, depthWrite: false });
+      const spr = new THREE.Sprite(m);
+      spr.center.set(0.5, 0.045);              // anchor at the tip
+      spr.scale.set(0.17 * 160 / 212, 0.17, 1);
+      spr.position.copy(v).multiplyScalar(1.012);
+      spr.renderOrder = 20;
+      spinG.add(spr);
+      return { spr: spr, v: v };
+    });
+
     function homeActive() {
       const h = document.getElementById('screen-home');
       return !!(h && h.classList.contains('active'));
@@ -1042,12 +1092,9 @@ function goTo(id) {
       const bf = new Float32Array(N);
       for (let j = 0; j < N; j++) bf[j] = bri[j] / 255;
       geo.setAttribute('aBri', new THREE.BufferAttribute(bf, 1));
-      const rf = new Float32Array(N * 3);
-      for (let k = 0; k < N * 3; k++) rf[k] = Math.random();
-      geo.setAttribute('aRand', new THREE.BufferAttribute(rf, 3));
       points = new THREE.Points(geo, mat);
       points.frustumCulled = false;
-      tilt.add(points);
+      spinG.add(points);
       layout();
       syncVisible();
     }).catch(function () {});
@@ -1064,60 +1111,80 @@ function goTo(id) {
       uniforms.uScaleH.value = (h * PR) / (2 * Math.tan(camera.fov * Math.PI / 360));
       let scale, cx, cy;
       if (w >= 980) {
-        scale = Math.min(halfH * 0.68, halfW * 0.38);
+        scale = Math.min(halfH * 0.76, halfW * 0.42);
         cx = halfW * 0.5; cy = 0;        // centered in the right half
         uniforms.uSize.value = 0.0092;
       } else {
-        scale = Math.min(halfH * 0.34, halfW * 0.78);
+        scale = Math.min(halfH * 0.38, halfW * 0.82);
         cx = 0; cy = halfH * 0.6;        // sit above the centered title
         uniforms.uSize.value = 0.0082;
       }
       group.position.set(cx, cy, 0);
       group.scale.setScalar(scale);
-      uniforms.uRadius.value = scale * 0.17;   // tight zone right around the cursor
-      uniforms.uPush.value   = scale * 0.4;
     }
 
     window.addEventListener('resize', layout);
     layout();
 
-    // ── hover-to-disintegrate: ray-sphere hit → push nearby particles ──
+    // ── drag to spin the globe ──
     const ndc = new THREE.Vector2();
     const rayO = new THREE.Vector3(), rayD = new THREE.Vector3(), rel = new THREE.Vector3();
-    let targetActive = 0;
-    const mtmp = new THREE.Matrix4();
-    window.addEventListener('pointermove', function (e) {
-      if (!homeActive() || !points) { targetActive = 0; return; }
+    function overGlobe(e) {
+      if (!homeActive() || !points) return false;
       ndc.x = (e.clientX / window.innerWidth) * 2 - 1;
       ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      // build a camera ray
       rayO.copy(camera.position);
       rayD.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(rayO).normalize();
-      // intersect with the globe's bounding sphere (center group.position, radius scale)
-      const R = group.scale.x;
+      const R = group.scale.x * 1.06;
       rel.copy(rayO).sub(group.position);
-      const b = rel.dot(rayD);
-      const c = rel.dot(rel) - R * R;
-      const disc = b * b - c;
-      if (disc > 0) {
-        const t = -b - Math.sqrt(disc);
-        if (t > 0) {
-          uniforms.uPointer.value.copy(rayD).multiplyScalar(t).add(rayO);
-          targetActive = 1;
-          return;
-        }
+      const b = rel.dot(rayD), c = rel.dot(rel) - R * R, disc = b * b - c;
+      return disc > 0 && (-b - Math.sqrt(disc)) > 0;
+    }
+    let dragging = false, lastX = 0, lastY = 0, velY = 0, downOnGlobe = false;
+    const AUTO = 0.08;   // idle spin speed (rad/s)
+    window.addEventListener('pointerdown', function (e) {
+      if (overGlobe(e)) {
+        dragging = true; downOnGlobe = true; velY = 0;
+        lastX = e.clientX; lastY = e.clientY;
+        document.body.style.cursor = 'grabbing';
+        e.preventDefault();
       }
-      targetActive = 0;
     });
-    window.addEventListener('pointerleave', function () { targetActive = 0; });
+    window.addEventListener('pointermove', function (e) {
+      if (dragging) {
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        lastX = e.clientX; lastY = e.clientY;
+        spinG.rotation.y += dx * 0.006;
+        pitchG.rotation.x = Math.max(-1.1, Math.min(1.1, pitchG.rotation.x + dy * 0.006));
+        velY = dx * 0.006;
+      } else if (homeActive()) {
+        document.body.style.cursor = overGlobe(e) ? 'grab' : '';
+      }
+    });
+    function endDrag() { if (dragging) { dragging = false; document.body.style.cursor = ''; } }
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    // a drag/click that began on the globe must not trigger the click-surprise
+    window.addEventListener('click', function (e) {
+      if (downOnGlobe) { downOnGlobe = false; e.stopPropagation(); }
+    }, true);
 
     const clock = new THREE.Clock();
+    const wp = new THREE.Vector3(), nrm = new THREE.Vector3(), camDir = new THREE.Vector3();
     (function loop() {
       requestAnimationFrame(loop);
       const dt = Math.min(clock.getDelta(), 0.05);
-      if (points) tilt.rotation.y += dt * 0.11;
-      // ease hover strength so particles scatter and settle smoothly
-      uniforms.uActive.value += (targetActive - uniforms.uActive.value) * Math.min(1, dt * 9);
+      if (points && !dragging) {
+        spinG.rotation.y += AUTO * dt + velY;   // idle spin + inertia
+        velY *= 0.94;
+      }
+      // hide each pin when it's on the far side of the globe
+      for (let i = 0; i < pins.length; i++) {
+        pins[i].spr.getWorldPosition(wp);
+        nrm.copy(wp).sub(group.position).normalize();
+        camDir.copy(camera.position).sub(wp).normalize();
+        pins[i].spr.visible = homeActive() && nrm.dot(camDir) > 0.08;
+      }
       renderer.render(scene, camera);
     })();
 
