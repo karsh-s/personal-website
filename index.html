@@ -762,7 +762,7 @@ function goTo(id) {
     var w = window.innerWidth, h = window.innerHeight;
     cv.width = Math.round(w * DPR); cv.height = Math.round(h * DPR);
     cv.style.width = w + 'px'; cv.style.height = h + 'px';
-    var n = Math.max(70, Math.min(190, Math.round(w * h / 14000)));
+    var n = Math.max(38, Math.min(100, Math.round(w * h / 26000)));
     list = [];
     for (var i = 0; i < n; i++) {
       list.push({
