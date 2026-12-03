@@ -792,8 +792,16 @@ function goTo(id) {
   function draw(t) {
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.globalCompositeOperation = 'lighter';
+    // don't draw stars behind the globe
+    var hole = window.__globeHole, holeOn = false;
+    try { holeOn = !!hole && document.getElementById('globe-canvas').classList.contains('show'); } catch (e) {}
+    var hr2 = holeOn ? (hole.r * 1.03) * (hole.r * 1.03) : 0;
     for (var i = 0; i < list.length; i++) {
       var s = list[i];
+      if (holeOn) {
+        var ddx = s.x - hole.cx, ddy = s.y - hole.cy;
+        if (ddx * ddx + ddy * ddy < hr2) continue;
+      }
       // full fade in/out (never fully clipped to 0 so twinkle stays smooth)
       var env = Math.pow(Math.max(0, Math.sin(t * 0.001 * s.sp + s.ph)), 1.6);
       var a = s.a * env;
@@ -1035,41 +1043,61 @@ function goTo(id) {
 
     let points = null;
 
-    // ── GeoGuessr-style location pins (billboarded, ride the globe) ──
-    function makePinTexture() {
-      const c = document.createElement('canvas'); c.width = 160; c.height = 212;
+    // ── location pins built from particles, protruding along the surface normal ──
+    function roundTex() {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
       const g = c.getContext('2d');
-      const cx = 80, cy = 72;
-      function pin(r, color) {
-        const tipY = cy + r * 2.25;
-        g.beginPath(); g.arc(cx, cy, r, 0, 6.283); g.fillStyle = color; g.fill();
-        g.beginPath();
-        g.moveTo(cx - r * 0.82, cy + r * 0.52);
-        g.lineTo(cx + r * 0.82, cy + r * 0.52);
-        g.lineTo(cx, tipY);
-        g.closePath(); g.fill();
-      }
-      pin(60, '#F5333F');           // red body
-      pin(37, '#ffffff');           // white interior
-      g.beginPath(); g.arc(cx, cy, 15, 0, 6.283); g.fillStyle = '#F5333F'; g.fill(); // center dot
-      const tex = new THREE.CanvasTexture(c);
-      tex.anisotropy = 4;
-      return tex;
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(32, 32, 32, 0, 6.283); g.fill();
+      return new THREE.CanvasTexture(c);
     }
-    const PIN_TEX = makePinTexture();
+    const DOT_TEX = roundTex();
+    function pinGeometry() {
+      const pos = [], col = [];
+      const RED = [0.98, 0.22, 0.27], WHITE = [1, 1, 1];
+      const Hstem = 0.14, rh = 0.05, headY = Hstem + rh * 0.85;
+      function push(x, y, z, c) { pos.push(x, y, z); col.push(c[0], c[1], c[2]); }
+      // spike (filled cone): tip at local origin → widens to the head
+      for (let i = 0; i < 70; i++) {
+        const tp = Math.random(), y = tp * Hstem, rad = rh * 0.5 * tp * Math.sqrt(Math.random()), a = Math.random() * 6.283;
+        push(Math.cos(a) * rad, y, Math.sin(a) * rad, RED);
+      }
+      // head shell (red)
+      for (let j = 0; j < 230; j++) {
+        const u = Math.random() * 2 - 1, th = Math.random() * 6.283, s = Math.sqrt(1 - u * u);
+        push(s * Math.cos(th) * rh, headY + u * rh, s * Math.sin(th) * rh, RED);
+      }
+      // white core
+      for (let k = 0; k < 70; k++) {
+        const u = Math.random() * 2 - 1, th = Math.random() * 6.283, s = Math.sqrt(1 - u * u), r2 = rh * 0.44;
+        push(s * Math.cos(th) * r2, headY + u * r2, s * Math.sin(th) * r2, WHITE);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      return g;
+    }
+    const PIN_GEO = pinGeometry();
     const PIN_DEFS = [
       new THREE.Vector3(0.011, -0.595, 0.804).normalize(), // Melbourne, AU
       new THREE.Vector3(0.548,  0.551, -0.629).normalize()  // Atlanta, US
     ];
+    const PIN_UP = new THREE.Vector3(0, 1, 0);
     const pins = PIN_DEFS.map(function (v) {
-      const m = new THREE.SpriteMaterial({ map: PIN_TEX, transparent: true, depthTest: false, depthWrite: false });
-      const spr = new THREE.Sprite(m);
-      spr.center.set(0.5, 0.045);              // anchor at the tip
-      spr.scale.set(0.17 * 160 / 212, 0.17, 1);
-      spr.position.copy(v).multiplyScalar(1.012);
-      spr.renderOrder = 20;
-      spinG.add(spr);
-      return { spr: spr, v: v };
+      const m = new THREE.PointsMaterial({
+        size: 0.021, map: DOT_TEX, vertexColors: true, transparent: true,
+        depthTest: false, depthWrite: false, sizeAttenuation: true, alphaTest: 0.02
+      });
+      const pts = new THREE.Points(PIN_GEO, m);
+      pts.frustumCulled = false;
+      pts.quaternion.setFromUnitVectors(PIN_UP, v);   // pin axis = local surface normal
+      pts.position.copy(v).multiplyScalar(0.99);      // tip planted at the surface
+      pts.renderOrder = 20;
+      spinG.add(pts);
+      return { obj: pts, v: v };
     });
 
     function homeActive() {
@@ -1121,6 +1149,12 @@ function goTo(id) {
       }
       group.position.set(cx, cy, 0);
       group.scale.setScalar(scale);
+      // publish the globe's screen circle so the star field can avoid it
+      window.__globeHole = {
+        cx: (cx / halfW * 0.5 + 0.5) * w,
+        cy: (1 - (cy / halfH * 0.5 + 0.5)) * h,
+        r: scale / halfH * (h / 2)
+      };
     }
 
     window.addEventListener('resize', layout);
@@ -1180,10 +1214,10 @@ function goTo(id) {
       }
       // hide each pin when it's on the far side of the globe
       for (let i = 0; i < pins.length; i++) {
-        pins[i].spr.getWorldPosition(wp);
+        pins[i].obj.getWorldPosition(wp);
         nrm.copy(wp).sub(group.position).normalize();
         camDir.copy(camera.position).sub(wp).normalize();
-        pins[i].spr.visible = homeActive() && nrm.dot(camDir) > 0.08;
+        pins[i].obj.visible = homeActive() && nrm.dot(camDir) > -0.12;
       }
       renderer.render(scene, camera);
     })();
