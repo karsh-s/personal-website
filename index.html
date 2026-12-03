@@ -508,7 +508,6 @@ void main(){ vUv=uv; gl_Position=vec4(position,1.); }
 <div class="blob2"></div>
 <div class="blob3"></div>
 <div class="grid-overlay"></div>
-<div id="builders"></div>
 
 <!-- HOME -->
 <div class="screen active" id="screen-home">
@@ -724,117 +723,7 @@ function tL2() {
 }
 setTimeout(tL1, 500);
 
-/* ══ CURSOR BUILDERS — tiny cursors assemble the page ══ */
-(function builders() {
-  var home = document.getElementById('screen-home');
-  if (!home) return;
-  var blocks = [
-    document.getElementById('name-wrap'),
-    home.querySelector('.eyebrow'),
-    home.querySelector('.link-row'),
-    home.querySelector('.nav-buttons')
-  ].filter(Boolean);
-  blocks.forEach(function (b) { b.classList.add('pre-build'); });
-
-  function revealAll() { blocks.forEach(function (b) { b.classList.add('built'); }); }
-
-  // Honor reduced-motion: no cursor theatrics, just show the page.
-  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    revealAll();
-    return;
-  }
-
-  try {
-    var layer = document.getElementById('builders');
-    var SVG = '<span class="tip"><svg viewBox="0 0 24 24" width="20" height="20" fill="#ffffff" stroke="#15131c" stroke-width="1.2" stroke-linejoin="round"><path d="M4.5 2.5 L4.5 18.5 L8.7 14.6 L11.4 20.6 L13.9 19.5 L11.3 13.7 L16.8 13.4 Z"></path></svg></span>';
-    var MOVE = 540; // must match .builder-cursor transform transition
-
-    function edgePoint() {
-      var W = innerWidth, H = innerHeight, m = 60, s = Math.floor(Math.random() * 4);
-      if (s === 0) return { x: Math.random() * W, y: -m };
-      if (s === 1) return { x: W + m, y: Math.random() * H };
-      if (s === 2) return { x: Math.random() * W, y: H + m };
-      return { x: -m, y: Math.random() * H };
-    }
-    function place(c, x, y) { c.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'; }
-
-    function mkCursor(start) {
-      var c = document.createElement('div');
-      c.className = 'builder-cursor';
-      c.innerHTML = SVG;
-      place(c, start.x, start.y);
-      layer.appendChild(c);
-      return c;
-    }
-
-    // Grid-overlay fades in first — the "canvas" the cursors draw on.
-    var grid = document.querySelector('.grid-overlay');
-    if (grid) { grid.style.transition = 'opacity .5s ease'; grid.style.opacity = '0'; setTimeout(function(){ grid.style.opacity = ''; }, 200); }
-
-    // Spawn a worker cursor per block, each entering from a different edge.
-    var workers = blocks.map(function () { return mkCursor(edgePoint()); });
-    // A couple of ambient cursors that drift to make it feel like a team.
-    var ambient = [mkCursor(edgePoint()), mkCursor(edgePoint())];
-    function drift(c) {
-      var W = innerWidth, H = innerHeight;
-      place(c, W * (0.2 + Math.random() * 0.6), H * (0.25 + Math.random() * 0.5));
-      requestAnimationFrame(function () { c.style.opacity = '.55'; });
-    }
-    setTimeout(function () { ambient.forEach(drift); }, 120);
-    var driftTimer = setInterval(function () { ambient.forEach(drift); }, MOVE + 160);
-
-    // Stamp a block into place, growing it out from the cursor's landing point.
-    function stamp(block, c, cx, cy) {
-      var r = block.getBoundingClientRect();
-      if (r.width && r.height) {
-        var ox = Math.max(0, Math.min(100, ((cx - r.left) / r.width) * 100));
-        var oy = Math.max(0, Math.min(100, ((cy - r.top) / r.height) * 100));
-        block.style.transformOrigin = ox.toFixed(1) + '% ' + oy.toFixed(1) + '%';
-      }
-      block.classList.add('built');
-      // click ripple
-      var rp = document.createElement('div');
-      rp.className = 'build-ripple';
-      place(rp, cx, cy);
-      layer.appendChild(rp);
-      setTimeout(function () { if (rp.parentNode) rp.parentNode.removeChild(rp); }, 560);
-      // cursor press
-      c.classList.add('pop');
-      setTimeout(function () { c.classList.remove('pop'); }, 300);
-    }
-
-    // Sequence: each worker flies in, LANDS, then stamps its block.
-    var GAP = 760, LEAD = 260;
-    blocks.forEach(function (block, i) {
-      var c = workers[i];
-      var fly = LEAD + i * GAP;        // cursor starts moving toward the block
-      var land = fly + MOVE + 40;      // block appears only after the cursor arrives
-      setTimeout(function () {
-        var r = block.getBoundingClientRect();
-        c._tx = r.left + r.width / 2;
-        c._ty = r.top + r.height / 2;
-        c.style.opacity = '1';
-        place(c, c._tx, c._ty);
-      }, fly);
-      setTimeout(function () { stamp(block, c, c._tx, c._ty); }, land);
-    });
-
-    // Everyone sweeps off-screen once the build is done.
-    var exitAt = LEAD + (blocks.length - 1) * GAP + MOVE + 520;
-    setTimeout(function () {
-      clearInterval(driftTimer);
-      workers.concat(ambient).forEach(function (c) {
-        var p = edgePoint(); place(c, p.x, p.y); c.style.opacity = '0';
-      });
-    }, exitAt);
-    setTimeout(function () { if (layer && layer.parentNode) layer.parentNode.removeChild(layer); }, exitAt + 760);
-
-    // safety net: never leave the page hidden
-    setTimeout(revealAll, exitAt + 200);
-  } catch (e) {
-    revealAll();
-  }
-})();
+/* (cursor-build intro removed) */
 
 /* ══ NAV ══ */
 function goTo(id) {
@@ -999,34 +888,55 @@ function goTo(id) {
     group.add(tilt);
     scene.add(group);
 
-    const SUN = new THREE.Vector3(-0.55, 0.4, 0.75).normalize();
+    // light fixed in VIEW space → the side facing the viewer is always lit,
+    // so the globe never darkens as it rotates.
+    const VIEWLIGHT = new THREE.Vector3(0.35, 0.45, 0.85).normalize();
     const uniforms = {
-      uSize:   { value: 0.013 },
-      uScaleH: { value: 1000 },
-      uSun:    { value: SUN }
+      uSize:    { value: 0.0092 },
+      uScaleH:  { value: 1000 },
+      uLight:   { value: VIEWLIGHT },
+      uPointer: { value: new THREE.Vector3(999, 999, 999) }, // hover point (world)
+      uActive:  { value: 0 },                                 // 0..1 hover strength
+      uRadius:  { value: 0.5 },                               // influence radius (world)
+      uPush:    { value: 0.35 }                               // displacement amount (world)
     };
 
     const vert = [
       'attribute vec3 aCol;',
       'attribute float aBri;',
+      'attribute vec3 aRand;',
       'uniform float uSize;',
       'uniform float uScaleH;',
-      'uniform vec3 uSun;',
+      'uniform vec3 uLight;',
+      'uniform vec3 uPointer;',
+      'uniform float uActive;',
+      'uniform float uRadius;',
+      'uniform float uPush;',
       'varying vec3 vCol;',
       'varying float vA;',
       'void main() {',
       '  vec3 nrm = normalize(position);',
-      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  vec3 wpos = (modelMatrix * vec4(position, 1.0)).xyz;',
+      // hover disintegration: push particles away from the cursor point
+      '  float dst = distance(wpos, uPointer);',
+      '  float infl = uActive * smoothstep(uRadius, 0.0, dst);',
+      '  vec3 wn = normalize(mat3(modelMatrix) * nrm);',
+      '  vec3 away = normalize(wpos - uPointer + wn * 1e-3);',
+      '  vec3 scatter = normalize(aRand * 2.0 - 1.0);',
+      '  wpos += (away * 0.45 + wn * 0.75 + scatter * 0.55) * infl * uPush;',
+      '  vec4 mv = viewMatrix * vec4(wpos, 1.0);',
       '  vec3 nView = normalize(normalMatrix * nrm);',
       '  float facing = nView.z;',
-      '  float diff = max(dot(nrm, uSun), 0.0);',
-      '  float shade = 0.42 + 0.72 * diff;',
+      '  float diff = max(dot(nView, uLight), 0.0);',
+      '  float shade = 0.55 + 0.6 * diff;',
       '  vCol = aCol * shade;',
+      '  vCol += vec3(0.35, 0.42, 0.5) * infl;',          // disturbed dots glow
       '  float rim = pow(1.0 - clamp(facing, 0.0, 1.0), 2.5);',
-      '  vCol += vec3(0.16, 0.33, 0.6) * rim * 0.55;',
+      '  vCol += vec3(0.16, 0.33, 0.6) * rim * 0.4;',
       '  vA = smoothstep(-0.04, 0.14, facing);',
+      '  vA = max(vA, infl * 0.85);',                      // keep scattered dots visible
       '  float sz = uSize * uScaleH / max(-mv.z, 0.001) * (0.55 + 0.7 * aBri);',
-      '  sz *= (0.6 + 0.4 * facing);',
+      '  sz *= (0.6 + 0.4 * facing) * (1.0 + infl * 0.9);',
       '  gl_PointSize = max(sz, 0.0);',
       '  gl_Position = projectionMatrix * mv;',
       '}'
@@ -1073,6 +983,9 @@ function goTo(id) {
       const bf = new Float32Array(N);
       for (let j = 0; j < N; j++) bf[j] = bri[j] / 255;
       geo.setAttribute('aBri', new THREE.BufferAttribute(bf, 1));
+      const rf = new Float32Array(N * 3);
+      for (let k = 0; k < N * 3; k++) rf[k] = Math.random();
+      geo.setAttribute('aRand', new THREE.BufferAttribute(rf, 3));
       points = new THREE.Points(geo, mat);
       points.frustumCulled = false;
       tilt.add(points);
@@ -1092,26 +1005,60 @@ function goTo(id) {
       uniforms.uScaleH.value = (h * PR) / (2 * Math.tan(camera.fov * Math.PI / 360));
       let scale, cx, cy;
       if (w >= 980) {
-        scale = Math.min(halfH * 0.9, halfW * 0.44);
-        cx = halfW * 0.46; cy = 0;
-        uniforms.uSize.value = 0.013;
+        scale = Math.min(halfH * 0.6, halfW * 0.34);
+        cx = halfW * 0.52; cy = 0;
+        uniforms.uSize.value = 0.0092;
       } else {
-        scale = Math.min(halfH * 0.4, halfW * 0.86);
-        cx = 0; cy = halfH * 0.58;      // sit above the centered title
-        uniforms.uSize.value = 0.011;
+        scale = Math.min(halfH * 0.34, halfW * 0.78);
+        cx = 0; cy = halfH * 0.6;        // sit above the centered title
+        uniforms.uSize.value = 0.0082;
       }
       group.position.set(cx, cy, 0);
       group.scale.setScalar(scale);
+      uniforms.uRadius.value = scale * 0.4;
+      uniforms.uPush.value   = scale * 0.45;
     }
 
     window.addEventListener('resize', layout);
     layout();
+
+    // ── hover-to-disintegrate: ray-sphere hit → push nearby particles ──
+    const ndc = new THREE.Vector2();
+    const rayO = new THREE.Vector3(), rayD = new THREE.Vector3(), rel = new THREE.Vector3();
+    let targetActive = 0;
+    const mtmp = new THREE.Matrix4();
+    window.addEventListener('pointermove', function (e) {
+      if (!homeActive() || !points) { targetActive = 0; return; }
+      ndc.x = (e.clientX / window.innerWidth) * 2 - 1;
+      ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      // build a camera ray
+      rayO.copy(camera.position);
+      rayD.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(rayO).normalize();
+      // intersect with the globe's bounding sphere (center group.position, radius scale)
+      const R = group.scale.x;
+      rel.copy(rayO).sub(group.position);
+      const b = rel.dot(rayD);
+      const c = rel.dot(rel) - R * R;
+      const disc = b * b - c;
+      if (disc > 0) {
+        const t = -b - Math.sqrt(disc);
+        if (t > 0) {
+          uniforms.uPointer.value.copy(rayD).multiplyScalar(t).add(rayO);
+          targetActive = 1;
+          return;
+        }
+      }
+      targetActive = 0;
+    });
+    window.addEventListener('pointerleave', function () { targetActive = 0; });
 
     const clock = new THREE.Clock();
     (function loop() {
       requestAnimationFrame(loop);
       const dt = Math.min(clock.getDelta(), 0.05);
       if (points) tilt.rotation.y += dt * 0.11;
+      // ease hover strength so particles scatter and settle smoothly
+      uniforms.uActive.value += (targetActive - uniforms.uActive.value) * Math.min(1, dt * 9);
       renderer.render(scene, camera);
     })();
 
