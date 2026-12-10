@@ -1,6 +1,6 @@
 # ── MAINTENANCE: whole site temporarily down (serves maintenance.html with 503).
 # Remove this block to bring the site back.
-/*   /maintenance.html   503
+/*   /maintenance.html   503!
 
 # Unlisted AFL stats app. Proxied (200 = rewrite, URL stays on this domain)
 # from the aflStats GitHub Pages deployment, which holds the ~10MB data
